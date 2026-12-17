@@ -1,37 +1,56 @@
 import type { MaybeRefOrGetter } from 'vue';
-import type { ResolveThumbnailResponse } from '@/utils/extension-messages';
-import { computed, ref, toValue, watch } from 'vue';
+import type { EncodedThumbnail, ThumbnailVariant } from '@/background/thumbnail-image';
+import type { LoadThumbnailResponse } from '@/utils/extension-messages';
+import { computed, shallowRef, toValue, watch } from 'vue';
 import { useExtensionSettings } from '@/state/settings-context';
-import { makeResolveThumbnailMessage } from '@/utils/extension-messages';
+import { makeLoadThumbnailMessage } from '@/utils/extension-messages';
 import { isThumbnailCandidateUrl } from '@/utils/thumbnails';
 
 export type StoryThumbnailState
   = | { status: 'loading' }
-    | { status: 'loaded'; src: string }
+    | { status: 'loaded'; bitmap: ImageBitmap }
     | { status: 'none' };
 
-// One lookup per URL per page view, shared by every component that shows it.
-const lookups = new Map<string, Promise<string | null>>();
+// One lookup per story and size per page view, shared by every component that shows it.
+const lookups = new Map<string, Promise<ImageBitmap | null>>();
 
-function requestThumbnail(url: string): Promise<string | null> {
-  let lookup = lookups.get(url);
+function requestEncodedThumbnail(url: string, variant: ThumbnailVariant): Promise<EncodedThumbnail | null> {
+  return new Promise((resolve) => {
+    if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
+      resolve(null);
+      return;
+    }
+
+    try {
+      chrome.runtime.sendMessage(makeLoadThumbnailMessage(url, variant), (response?: LoadThumbnailResponse) => {
+        resolve(!chrome.runtime.lastError && response?.ok ? response.image : null);
+      });
+    } catch {
+      // The extension context is gone after an update or reload.
+      resolve(null);
+    }
+  });
+}
+
+// HN's CSP (img-src 'self') blocks cross-origin <img> and data:/blob: URLs, so the
+// bytes are decoded here and painted onto a canvas instead.
+async function decodeThumbnail(image: EncodedThumbnail): Promise<ImageBitmap> {
+  const binary = atob(image.data);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return createImageBitmap(new Blob([bytes], { type: image.type }));
+}
+
+function loadThumbnailBitmap(url: string, variant: ThumbnailVariant): Promise<ImageBitmap | null> {
+  const key = `${variant} ${url}`;
+  let lookup = lookups.get(key);
   if (!lookup) {
-    lookup = new Promise((resolve) => {
-      if (typeof chrome === 'undefined' || !chrome.runtime?.sendMessage) {
-        resolve(null);
-        return;
-      }
-
-      try {
-        chrome.runtime.sendMessage(makeResolveThumbnailMessage(url), (response?: ResolveThumbnailResponse) => {
-          resolve(!chrome.runtime.lastError && response?.ok ? response.thumbnailUrl : null);
-        });
-      } catch {
-        // The extension context is gone after an update or reload.
-        resolve(null);
-      }
-    });
-    lookups.set(url, lookup);
+    lookup = requestEncodedThumbnail(url, variant)
+      .then(image => image ? decodeThumbnail(image) : null)
+      .catch(() => null);
+    lookups.set(key, lookup);
   }
   return lookup;
 }
@@ -45,10 +64,10 @@ export function toThumbnailLookupUrl(href: string | null | undefined): string | 
   return absolute && isThumbnailCandidateUrl(absolute) ? absolute : null;
 }
 
-export function useStoryThumbnail(href: MaybeRefOrGetter<string | null | undefined>) {
+export function useStoryThumbnail(href: MaybeRefOrGetter<string | null | undefined>, variant: ThumbnailVariant) {
   const settings = useExtensionSettings();
   const lookupUrl = computed(() => settings.features.storyThumbnails ? toThumbnailLookupUrl(toValue(href)) : null);
-  const state = ref<StoryThumbnailState>({ status: 'none' });
+  const state = shallowRef<StoryThumbnailState>({ status: 'none' });
 
   watch(lookupUrl, (url) => {
     if (!url) {
@@ -57,17 +76,12 @@ export function useStoryThumbnail(href: MaybeRefOrGetter<string | null | undefin
     }
 
     state.value = { status: 'loading' };
-    requestThumbnail(url).then((src) => {
+    loadThumbnailBitmap(url, variant).then((bitmap) => {
       if (lookupUrl.value === url) {
-        state.value = src ? { status: 'loaded', src } : { status: 'none' };
+        state.value = bitmap ? { status: 'loaded', bitmap } : { status: 'none' };
       }
     });
   }, { immediate: true });
 
-  /** Call when the image itself fails to load so the placeholder shows instead. */
-  function markBroken() {
-    state.value = { status: 'none' };
-  }
-
-  return { enabled: computed(() => settings.features.storyThumbnails), state, markBroken };
+  return { state };
 }

@@ -1,5 +1,7 @@
+import type { EncodedThumbnail, ThumbnailVariant } from './thumbnail-image';
 import { createLogger } from '@/debug';
 import { fetchThumbnail } from '@/utils/thumbnails';
+import { loadEncodedThumbnail } from './thumbnail-image';
 
 const logger = createLogger('thumbnails');
 
@@ -23,6 +25,7 @@ let cache: Map<string, CacheEntry> | null = null;
 let cacheLoad: Promise<Map<string, CacheEntry>> | null = null;
 let persistTimer: ReturnType<typeof setTimeout> | null = null;
 const inFlight = new Map<string, Promise<string | null>>();
+const imagesInFlight = new Map<string, Promise<EncodedThumbnail | null>>();
 const queue: (() => void)[] = [];
 let activeFetches = 0;
 
@@ -107,5 +110,42 @@ export async function resolveThumbnail(url: string): Promise<string | null> {
     inFlight.set(url, pending);
   }
 
+  return pending;
+}
+
+function rememberMissing(url: string) {
+  if (!cache) {
+    return;
+  }
+  cache.delete(url);
+  cache.set(url, { t: null, at: Date.now() });
+  schedulePersist();
+}
+
+function isTransientError(error: unknown): boolean {
+  // Timeouts and network failures may pass; undecodable or missing images will not.
+  return error instanceof TypeError || (error instanceof DOMException && error.name === 'AbortError');
+}
+
+/** Resolves a story's preview image and returns it encoded at display size, or null. */
+export async function loadThumbnail(url: string, variant: ThumbnailVariant): Promise<EncodedThumbnail | null> {
+  const imageUrl = await resolveThumbnail(url);
+  if (!imageUrl) {
+    return null;
+  }
+
+  const key = `${variant} ${url}`;
+  let pending = imagesInFlight.get(key);
+  if (!pending) {
+    pending = withFetchSlot(() => loadEncodedThumbnail(url, imageUrl, variant))
+      .catch((error: unknown) => {
+        if (!isTransientError(error)) {
+          rememberMissing(url);
+        }
+        return null;
+      })
+      .finally(() => imagesInFlight.delete(key));
+    imagesInFlight.set(key, pending);
+  }
   return pending;
 }

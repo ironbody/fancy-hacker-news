@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { Briefcase, Link2, TextQuote } from 'lucide-vue-next';
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { useNewTabLinkAttrs } from '@/content/composables/link-targets';
 import { toThumbnailLookupUrl, useStoryThumbnail } from '@/content/composables/story-thumbnail';
+import ThumbnailCanvas from './ThumbnailCanvas.vue';
 
 const props = defineProps<{
   /** Where the thumbnail links to: the story URL, or the item page for text posts. */
@@ -12,9 +13,8 @@ const props = defineProps<{
   isJob?: boolean;
 }>();
 
-const { state, markBroken } = useStoryThumbnail(() => props.url);
+const { state } = useStoryThumbnail(() => props.url, 'row');
 const linkAttrs = useNewTabLinkAttrs(() => props.href);
-const readySrc = ref<string | null>(null);
 const isTextPost = computed(() => toThumbnailLookupUrl(props.url) === null);
 const placeholderIcon = computed(() => {
   if (props.isJob) {
@@ -39,19 +39,11 @@ const placeholderIcon = computed(() => {
     v-bind="linkAttrs"
   >
     <component :is="placeholderIcon" class="story-thumbnail__icon" />
-    <img
+    <ThumbnailCanvas
       v-if="state.status === 'loaded'"
-      :key="state.src"
       class="story-thumbnail__image"
-      :class="{ 'story-thumbnail__image--ready': readySrc === state.src }"
-      :src="state.src"
-      alt=""
-      loading="lazy"
-      decoding="async"
-      referrerpolicy="no-referrer"
-      @load="readySrc = state.src"
-      @error="markBroken"
-    >
+      :bitmap="state.bitmap"
+    />
   </a>
 </template>
 
@@ -102,15 +94,6 @@ const placeholderIcon = computed(() => {
   &__image {
     position: absolute;
     inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
-    opacity: 0;
-    transition: opacity 0.2s ease;
-
-    &--ready {
-      opacity: 1;
-    }
   }
 }
 

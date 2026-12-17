@@ -1,18 +1,18 @@
 <script setup lang="ts">
 import { ExternalLink } from 'lucide-vue-next';
-import { computed, ref } from 'vue';
+import { computed } from 'vue';
 import { useNewTabLinkAttrs } from '@/content/composables/link-targets';
 import { toThumbnailLookupUrl, useStoryThumbnail } from '@/content/composables/story-thumbnail';
+import ThumbnailCanvas from './ThumbnailCanvas.vue';
 
 const props = defineProps<{
   url: string | null;
   title: string | null;
 }>();
 
-const { state, markBroken } = useStoryThumbnail(() => props.url);
+const { state } = useStoryThumbnail(() => props.url, 'preview');
 const linkAttrs = useNewTabLinkAttrs(() => props.url);
-const readySrc = ref<string | null>(null);
-const imageSrc = computed(() => state.value.status === 'loaded' ? state.value.src : null);
+const bitmap = computed(() => state.value.status === 'loaded' ? state.value.bitmap : null);
 const displayUrl = computed(() => {
   const url = URL.parse(toThumbnailLookupUrl(props.url) ?? '');
   if (!url) {
@@ -25,24 +25,14 @@ const displayUrl = computed(() => {
 
 <template>
   <a
-    v-if="imageSrc && url"
+    v-if="bitmap && url"
     :href="url"
     class="story-link-preview"
-    :class="{ 'story-link-preview--ready': readySrc === imageSrc }"
     :aria-label="title ? `Open ${title}` : 'Open link'"
     v-bind="linkAttrs"
   >
     <span class="story-link-preview__frame">
-      <img
-        :key="imageSrc"
-        class="story-link-preview__image"
-        :src="imageSrc"
-        alt=""
-        decoding="async"
-        referrerpolicy="no-referrer"
-        @load="readySrc = imageSrc"
-        @error="markBroken"
-      >
+      <ThumbnailCanvas class="story-link-preview__image" :bitmap="bitmap" />
     </span>
     <span class="story-link-preview__caption">
       <span class="story-link-preview__url">{{ displayUrl }}</span>
@@ -64,15 +54,9 @@ const displayUrl = computed(() => {
   background: var(--color-surface);
   color: var(--color-text-muted);
   text-decoration: none;
-  opacity: 0;
   transition:
-    opacity 0.2s ease,
     border-color 0.15s ease,
     box-shadow 0.15s ease;
-
-  &--ready {
-    opacity: 1;
-  }
 
   &:hover {
     border-color: var(--color-accent-line);
@@ -91,13 +75,6 @@ const displayUrl = computed(() => {
     overflow: hidden;
     background: var(--color-code-bg);
     border-bottom: 1px solid var(--color-border);
-  }
-
-  &__image {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
   }
 
   &__caption {

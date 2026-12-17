@@ -9,7 +9,7 @@ import StoryDetail from '@/content/components/stories/StoryDetail.vue';
 import StoryRow from '@/content/components/stories/StoryRow.vue';
 import { makeDefaultSettings } from '@/state/settings';
 import { EXTENSION_SETTINGS_KEY } from '@/state/settings-context';
-import { RESOLVE_THUMBNAIL_MESSAGE_TYPE } from '@/utils/extension-messages';
+import { LOAD_THUMBNAIL_MESSAGE_TYPE } from '@/utils/extension-messages';
 import { mountComponent } from '../helpers/mount-component';
 
 function makeStory(overrides: Partial<Story> = {}): Story {
@@ -37,13 +37,22 @@ function makeStory(overrides: Partial<Story> = {}): Story {
   };
 }
 
+interface FakeBitmap { width: number; height: number; label: string }
+
+/** Answers lookups from `thumbnails` (story URL -> label) and decodes labels into fake bitmaps. */
 function stubThumbnailLookup(thumbnails: Record<string, string | null>) {
-  const sendMessage = vi.fn((message: { type: string; url: string }, callback: (response: unknown) => void) => {
-    expect(message.type).toBe(RESOLVE_THUMBNAIL_MESSAGE_TYPE);
-    callback({ ok: true, thumbnailUrl: thumbnails[message.url] ?? null });
+  const sendMessage = vi.fn((message: { type: string; url: string; variant: string }, callback: (response: unknown) => void) => {
+    expect(message.type).toBe(LOAD_THUMBNAIL_MESSAGE_TYPE);
+    const label = thumbnails[message.url];
+    callback({ ok: true, image: label ? { data: btoa(`${message.variant}:${label}`), type: 'image/webp' } : null });
   });
   vi.stubGlobal('chrome', { runtime: { sendMessage, lastError: undefined } });
-  return sendMessage;
+  vi.stubGlobal('createImageBitmap', vi.fn(async (blob: Blob): Promise<FakeBitmap> => (
+    { width: 210, height: 156, label: await blob.text() }
+  )));
+  const drawImage = vi.fn();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage } as unknown as CanvasRenderingContext2D);
+  return { sendMessage, drawImage };
 }
 
 function mountWithThumbnails(component: typeof StoryRow | typeof StoryDetail, props: Record<string, unknown>, enabled = true) {
@@ -58,41 +67,46 @@ function mountWithThumbnails(component: typeof StoryRow | typeof StoryDetail, pr
 describe('story thumbnails', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
   });
 
   it('shows the resolved preview image in story rows', async () => {
-    stubThumbnailLookup({ 'https://example.com/row': 'https://cdn.example.com/row.png' });
+    const { sendMessage, drawImage } = stubThumbnailLookup({ 'https://example.com/row': 'row-image' });
     const wrapper = mountWithThumbnails(StoryRow, { story: makeStory({ url: 'https://example.com/row' }) });
     await flushPromises();
 
     const thumbnail = wrapper.get('.story-thumbnail');
     expect(thumbnail.attributes('href')).toBe('https://example.com/row');
     expect(thumbnail.attributes('aria-hidden')).toBe('true');
-    expect(thumbnail.get('img').attributes('src')).toBe('https://cdn.example.com/row.png');
-    expect(thumbnail.get('img').attributes('referrerpolicy')).toBe('no-referrer');
+    // Painted on a canvas: HN's CSP blocks cross-origin <img>.
+    expect(thumbnail.find('img').exists()).toBe(false);
+    const canvas = thumbnail.get('canvas').element as HTMLCanvasElement;
+    expect([canvas.width, canvas.height]).toEqual([210, 156]);
+    expect(drawImage).toHaveBeenCalledWith(expect.objectContaining({ label: 'row:row-image' }), 0, 0);
+    expect(sendMessage).toHaveBeenCalledWith(expect.objectContaining({ variant: 'row' }), expect.any(Function));
   });
 
   it('shows a text-post placeholder without a lookup for HN-internal posts', async () => {
-    const sendMessage = stubThumbnailLookup({});
+    const { sendMessage } = stubThumbnailLookup({});
     const wrapper = mountWithThumbnails(StoryRow, { story: makeStory({ url: 'item?id=10', site: null }) });
     await flushPromises();
 
     expect(wrapper.get('.story-thumbnail').classes()).toContain('story-thumbnail--text');
-    expect(wrapper.find('.story-thumbnail img').exists()).toBe(false);
+    expect(wrapper.find('.story-thumbnail canvas').exists()).toBe(false);
     expect(sendMessage).not.toHaveBeenCalled();
   });
 
-  it('falls back to the placeholder when the image fails to load', async () => {
-    stubThumbnailLookup({ 'https://example.com/broken': 'https://cdn.example.com/broken.png' });
-    const wrapper = mountWithThumbnails(StoryRow, { story: makeStory({ url: 'https://example.com/broken' }) });
+  it('keeps the placeholder when the story has no preview image', async () => {
+    stubThumbnailLookup({});
+    const wrapper = mountWithThumbnails(StoryRow, { story: makeStory({ url: 'https://example.com/plain' }) });
     await flushPromises();
 
-    await wrapper.get('.story-thumbnail img').trigger('error');
-    expect(wrapper.find('.story-thumbnail img').exists()).toBe(false);
+    expect(wrapper.find('.story-thumbnail canvas').exists()).toBe(false);
+    expect(wrapper.get('.story-thumbnail').classes()).not.toContain('story-thumbnail--loading');
   });
 
   it('renders no thumbnails when the setting is off', async () => {
-    const sendMessage = stubThumbnailLookup({});
+    const { sendMessage } = stubThumbnailLookup({});
     const wrapper = mountWithThumbnails(StoryRow, { story: makeStory({ url: 'https://example.com/off' }) }, false);
     await flushPromises();
 
@@ -101,7 +115,7 @@ describe('story thumbnails', () => {
   });
 
   it('shows a large link preview on item pages', async () => {
-    stubThumbnailLookup({ 'https://www.example.com/detail/': 'https://cdn.example.com/detail.png' });
+    const { drawImage } = stubThumbnailLookup({ 'https://www.example.com/detail/': 'detail-image' });
     const item = {
       id: '10',
       title: 'Example story',
@@ -128,7 +142,8 @@ describe('story thumbnails', () => {
 
     const preview = wrapper.get('.story-link-preview');
     expect(preview.attributes('href')).toBe('https://www.example.com/detail/');
-    expect(preview.get('img').attributes('src')).toBe('https://cdn.example.com/detail.png');
+    expect(preview.find('canvas').exists()).toBe(true);
+    expect(drawImage).toHaveBeenCalledWith(expect.objectContaining({ label: 'preview:detail-image' }), 0, 0);
     expect(preview.get('.story-link-preview__url').text()).toBe('example.com/detail');
   });
 });

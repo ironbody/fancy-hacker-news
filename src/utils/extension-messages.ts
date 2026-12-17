@@ -1,3 +1,4 @@
+import type { EncodedThumbnail, ThumbnailVariant } from '@/background/thumbnail-image';
 import type { HnActionResult } from '@/utils/hn-action-request';
 
 export const OPEN_SETTINGS_MESSAGE = { type: 'fancy-hn/open-settings' } as const;
@@ -17,15 +18,16 @@ export function makeRequestHnActionMessage(url: string): RequestHnActionMessage 
   return { type: REQUEST_HN_ACTION_MESSAGE_TYPE, url };
 }
 
-export const RESOLVE_THUMBNAIL_MESSAGE_TYPE = 'fancy-hn/resolve-thumbnail';
+export const LOAD_THUMBNAIL_MESSAGE_TYPE = 'fancy-hn/load-thumbnail';
 
-export interface ResolveThumbnailMessage {
-  type: typeof RESOLVE_THUMBNAIL_MESSAGE_TYPE;
+export interface LoadThumbnailMessage {
+  type: typeof LOAD_THUMBNAIL_MESSAGE_TYPE;
   url: string;
+  variant: ThumbnailVariant;
 }
 
-export type ResolveThumbnailResponse = { ok: true; thumbnailUrl: string | null } | { ok: false; error: string };
+export type LoadThumbnailResponse = { ok: true; image: EncodedThumbnail | null } | { ok: false; error: string };
 
-export function makeResolveThumbnailMessage(url: string): ResolveThumbnailMessage {
-  return { type: RESOLVE_THUMBNAIL_MESSAGE_TYPE, url };
+export function makeLoadThumbnailMessage(url: string, variant: ThumbnailVariant): LoadThumbnailMessage {
+  return { type: LOAD_THUMBNAIL_MESSAGE_TYPE, url, variant };
 }

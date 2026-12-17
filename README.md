@@ -46,7 +46,8 @@ Story lists show a Reddit-style thumbnail next to each link, and item pages show
 How it works:
 
 - The background script fetches the first part of each linked page (up to `</head>`, at most 512 KB) without cookies and with no referrer, at most 6 at a time.
-- Results are cached in `chrome.storage.local` for 7 days (1 day for pages with no image). Failed requests are not cached.
+- Hacker News sends `Content-Security-Policy: img-src 'self'`, which blocks `<img>` elements pointing at other sites, so the background also downloads the image, shrinks it to display size (WebP), and sends the bytes to the page, which paints them onto a `<canvas>`. HN's policy is left untouched.
+- Image URLs are cached in `chrome.storage.local`, and the resized images in Cache Storage, for 7 days (1 day for pages with no image). Network failures are not cached.
 - Reading other sites needs host access to `http://*/*` and `https://*/*`. Chromium grants it at install. On Firefox, if it was not granted, the settings page shows an **Allow access** button.
 
 Privacy note: with thumbnails on, every site linked from the HN pages you view gets a request from your browser, even if you never click it. Turn off **Story thumbnails** in the extension settings to stop this.

@@ -1,9 +1,11 @@
-import type { OpenSettingsResponse, RequestHnActionResponse, ResolveThumbnailResponse } from '@/utils/extension-messages';
+import type { ThumbnailVariant } from './thumbnail-image';
+import type { LoadThumbnailResponse, OpenSettingsResponse, RequestHnActionResponse } from '@/utils/extension-messages';
 import { createLogger } from '@/debug';
-import { OPEN_SETTINGS_MESSAGE, REQUEST_HN_ACTION_MESSAGE_TYPE, RESOLVE_THUMBNAIL_MESSAGE_TYPE } from '@/utils/extension-messages';
+import { LOAD_THUMBNAIL_MESSAGE_TYPE, OPEN_SETTINGS_MESSAGE, REQUEST_HN_ACTION_MESSAGE_TYPE } from '@/utils/extension-messages';
 import { isHnUrl, requestHnAction } from '@/utils/hn-action-request';
 import { isThumbnailCandidateUrl } from '@/utils/thumbnails';
-import { resolveThumbnail } from './thumbnail-service';
+import { isThumbnailVariant } from './thumbnail-image';
+import { loadThumbnail } from './thumbnail-service';
 
 const logger = createLogger('background');
 
@@ -28,14 +30,18 @@ function requestHnActionFromBackground(url: string, sendResponse: (response: Req
   );
 }
 
-function resolveThumbnailFromBackground(url: string, sendResponse: (response: ResolveThumbnailResponse) => void) {
-  resolveThumbnail(url).then(
-    thumbnailUrl => sendResponse({ ok: true, thumbnailUrl }),
+function loadThumbnailFromBackground(
+  url: string,
+  variant: ThumbnailVariant,
+  sendResponse: (response: LoadThumbnailResponse) => void,
+) {
+  loadThumbnail(url, variant).then(
+    image => sendResponse({ ok: true, image }),
     (error: Error) => sendResponse({ ok: false, error: error.message }),
   );
 }
 
-chrome.runtime.onMessage.addListener((message: { type?: unknown; url?: unknown } | undefined, _sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((message: { type?: unknown; url?: unknown; variant?: unknown } | undefined, _sender, sendResponse) => {
   if (message?.type === OPEN_SETTINGS_MESSAGE.type) {
     openSettingsPage(sendResponse);
     return true;
@@ -46,8 +52,13 @@ chrome.runtime.onMessage.addListener((message: { type?: unknown; url?: unknown }
     return true;
   }
 
-  if (message?.type === RESOLVE_THUMBNAIL_MESSAGE_TYPE && typeof message.url === 'string' && isThumbnailCandidateUrl(message.url)) {
-    resolveThumbnailFromBackground(message.url, sendResponse);
+  if (
+    message?.type === LOAD_THUMBNAIL_MESSAGE_TYPE
+    && typeof message.url === 'string'
+    && isThumbnailCandidateUrl(message.url)
+    && isThumbnailVariant(message.variant)
+  ) {
+    loadThumbnailFromBackground(message.url, message.variant, sendResponse);
     return true;
   }
 
