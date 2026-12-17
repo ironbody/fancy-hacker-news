@@ -4,9 +4,10 @@ import type { ContentWidth, FeatureSettings } from '@/state/settings';
 import {
   ArrowUpToLine,
   ExternalLink,
+  Image,
   ListCollapse,
 } from 'lucide-vue-next';
-import { computed } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import logoDarkUrl from '@/assets/logo-dark.svg';
 import logoLightUrl from '@/assets/logo-light.svg';
 import ThemeToggle from '@/content/components/layout/ThemeToggle.vue';
@@ -41,7 +42,29 @@ const featureOptions = [
     label: 'Open links in new tab',
     icon: ExternalLink,
   },
+  {
+    key: 'storyThumbnails',
+    label: 'Story thumbnails',
+    icon: Image,
+  },
 ] satisfies FeatureOption[];
+
+// Thumbnails are read from each story's page, which needs access to all sites.
+// Chromium grants this at install; Firefox may leave it for the user to allow.
+const THUMBNAIL_ORIGINS = ['http://*/*', 'https://*/*'];
+const hasThumbnailAccess = ref(true);
+
+async function checkThumbnailAccess() {
+  hasThumbnailAccess.value = await chrome.permissions?.contains({ origins: THUMBNAIL_ORIGINS }) ?? true;
+}
+
+async function requestThumbnailAccess() {
+  hasThumbnailAccess.value = await chrome.permissions.request({ origins: THUMBNAIL_ORIGINS });
+}
+
+onMounted(() => {
+  checkThumbnailAccess().catch(() => {});
+});
 
 const activeTheme = computed(() => getThemeMetadata(settings.theme));
 const logoUrl = computed(() => activeTheme.value.scheme === 'dark' ? logoDarkUrl : logoLightUrl);
@@ -98,6 +121,13 @@ function setFeature(feature: keyof FeatureSettings, enabled: boolean) {
             @update:checked="setFeature(feature.key, $event)"
           />
         </div>
+
+        <p v-if="settings.features.storyThumbnails && !hasThumbnailAccess" class="settings-notice">
+          <span>Story thumbnails need access to the sites that stories link to.</span>
+          <button type="button" class="settings-notice__button" @click="requestThumbnailAccess">
+            Allow access
+          </button>
+        </p>
       </section>
 
       <section class="settings-section" aria-labelledby="width-heading">
@@ -218,6 +248,30 @@ function setFeature(feature: keyof FeatureSettings, enabled: boolean) {
   color: var(--color-danger);
   font-size: 0.875rem;
   font-weight: 700;
+}
+
+.settings-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--color-accent-badge-border);
+  border-radius: 6px;
+  background: var(--color-accent-surface-subtle);
+  font-size: 0.875rem;
+
+  &__button {
+    padding: 4px 10px;
+    border: 1px solid var(--color-accent);
+    border-radius: 6px;
+    background: var(--color-accent);
+    color: var(--color-accent-contrast);
+    font-weight: 700;
+    cursor: pointer;
+  }
 }
 
 .settings-section {

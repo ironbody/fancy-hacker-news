@@ -39,6 +39,18 @@ CSS-only customization is very limited. We cannot rearrange elements, add HN-onl
 - SPA routing. Yes, we will re-render the page on every navigation.
 - Custom backend or proxying.
 
+## Story Thumbnails
+
+Story lists show a Reddit-style thumbnail next to each link, and item pages show a larger link preview above the comments. The image is the article's `og:image` (or `twitter:image`, `image_src`, YouTube video thumbnail, or the link itself when it points at an image). Text posts and pages without a preview image get a placeholder icon.
+
+How it works:
+
+- The background script fetches the first part of each linked page (up to `</head>`, at most 512 KB) without cookies and with no referrer, at most 6 at a time.
+- Results are cached in `chrome.storage.local` for 7 days (1 day for pages with no image). Failed requests are not cached.
+- Reading other sites needs host access to `http://*/*` and `https://*/*`. Chromium grants it at install. On Firefox, if it was not granted, the settings page shows an **Allow access** button.
+
+Privacy note: with thumbnails on, every site linked from the HN pages you view gets a request from your browser, even if you never click it. Turn off **Story thumbnails** in the extension settings to stop this.
+
 ## Commands
 
 Build:

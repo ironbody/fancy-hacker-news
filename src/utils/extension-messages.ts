@@ -16,3 +16,16 @@ export type RequestHnActionResponse = { ok: true; result: HnActionResult } | { o
 export function makeRequestHnActionMessage(url: string): RequestHnActionMessage {
   return { type: REQUEST_HN_ACTION_MESSAGE_TYPE, url };
 }
+
+export const RESOLVE_THUMBNAIL_MESSAGE_TYPE = 'fancy-hn/resolve-thumbnail';
+
+export interface ResolveThumbnailMessage {
+  type: typeof RESOLVE_THUMBNAIL_MESSAGE_TYPE;
+  url: string;
+}
+
+export type ResolveThumbnailResponse = { ok: true; thumbnailUrl: string | null } | { ok: false; error: string };
+
+export function makeResolveThumbnailMessage(url: string): ResolveThumbnailMessage {
+  return { type: RESOLVE_THUMBNAIL_MESSAGE_TYPE, url };
+}

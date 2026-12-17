@@ -1,7 +1,9 @@
-import type { OpenSettingsResponse, RequestHnActionResponse } from '@/utils/extension-messages';
+import type { OpenSettingsResponse, RequestHnActionResponse, ResolveThumbnailResponse } from '@/utils/extension-messages';
 import { createLogger } from '@/debug';
-import { OPEN_SETTINGS_MESSAGE, REQUEST_HN_ACTION_MESSAGE_TYPE } from '@/utils/extension-messages';
+import { OPEN_SETTINGS_MESSAGE, REQUEST_HN_ACTION_MESSAGE_TYPE, RESOLVE_THUMBNAIL_MESSAGE_TYPE } from '@/utils/extension-messages';
 import { isHnUrl, requestHnAction } from '@/utils/hn-action-request';
+import { isThumbnailCandidateUrl } from '@/utils/thumbnails';
+import { resolveThumbnail } from './thumbnail-service';
 
 const logger = createLogger('background');
 
@@ -26,6 +28,13 @@ function requestHnActionFromBackground(url: string, sendResponse: (response: Req
   );
 }
 
+function resolveThumbnailFromBackground(url: string, sendResponse: (response: ResolveThumbnailResponse) => void) {
+  resolveThumbnail(url).then(
+    thumbnailUrl => sendResponse({ ok: true, thumbnailUrl }),
+    (error: Error) => sendResponse({ ok: false, error: error.message }),
+  );
+}
+
 chrome.runtime.onMessage.addListener((message: { type?: unknown; url?: unknown } | undefined, _sender, sendResponse) => {
   if (message?.type === OPEN_SETTINGS_MESSAGE.type) {
     openSettingsPage(sendResponse);
@@ -34,6 +43,11 @@ chrome.runtime.onMessage.addListener((message: { type?: unknown; url?: unknown }
 
   if (message?.type === REQUEST_HN_ACTION_MESSAGE_TYPE && typeof message.url === 'string' && isHnUrl(message.url)) {
     requestHnActionFromBackground(message.url, sendResponse);
+    return true;
+  }
+
+  if (message?.type === RESOLVE_THUMBNAIL_MESSAGE_TYPE && typeof message.url === 'string' && isThumbnailCandidateUrl(message.url)) {
+    resolveThumbnailFromBackground(message.url, sendResponse);
     return true;
   }
 

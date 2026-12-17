@@ -24,6 +24,7 @@ export const extensionSettingsSchema = z.object({
     scrollToTop: z.boolean(),
     longPressCommentCollapse: z.boolean(),
     openLinksInNewTab: z.boolean().default(false),
+    storyThumbnails: z.boolean().default(true),
   }).strict(),
 }).strict();
 
@@ -43,6 +44,7 @@ export function makeDefaultSettings(options?: { legacyTheme?: unknown; systemThe
       scrollToTop: true,
       longPressCommentCollapse: true,
       openLinksInNewTab: false,
+      storyThumbnails: true,
     },
   };
 }

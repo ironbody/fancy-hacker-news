@@ -19,6 +19,7 @@ function makeSettings(overrides: Partial<ExtensionSettings> = {}): ExtensionSett
       scrollToTop: true,
       longPressCommentCollapse: false,
       openLinksInNewTab: true,
+      storyThumbnails: false,
     },
     ...overrides,
   };
@@ -88,8 +89,24 @@ describe('extension settings', () => {
       features: {
         ...storedSettings.features,
         openLinksInNewTab: false,
+        storyThumbnails: true,
       },
     });
+  });
+
+  it('defaults story thumbnails on for stored settings from before the feature existed', () => {
+    const storedSettings = {
+      schemaVersion: SETTINGS_SCHEMA_VERSION,
+      theme: 'dark',
+      contentWidth: 'wide',
+      features: {
+        scrollToTop: true,
+        longPressCommentCollapse: false,
+        openLinksInNewTab: true,
+      },
+    };
+
+    expect(parseStoredSettings(storedSettings)?.features.storyThumbnails).toBe(true);
   });
 
   it('migrates a valid legacy theme into canonical settings', async () => {

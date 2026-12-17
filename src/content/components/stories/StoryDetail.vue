@@ -5,17 +5,20 @@ import FlagButton from '@/content/components/comments/FlagButton.vue';
 import AuthorByline from '@/content/components/shared/AuthorByline.vue';
 import InlineActionLink from '@/content/components/shared/InlineActionLink.vue';
 import RichText from '@/content/components/shared/RichText.vue';
+import StoryLinkPreview from '@/content/components/stories/StoryLinkPreview.vue';
 import StorySiteLink from '@/content/components/stories/StorySiteLink.vue';
 import VoteButton from '@/content/components/stories/VoteButton.vue';
 import Badge from '@/content/components/ui/Badge.vue';
 import MetaSep from '@/content/components/ui/MetaSep.vue';
 import { useNewTabLinkAttrs } from '@/content/composables/link-targets';
 import { getToggleActionHref } from '@/parsers/shared/actions';
+import { useExtensionSettings } from '@/state/settings-context';
 
 const props = defineProps<{
   item: ItemDetail;
 }>();
 
+const settings = useExtensionSettings();
 const latestUrl = computed(() => `latest?id=${encodeURIComponent(props.item.id)}`);
 const titleLinkAttrs = useNewTabLinkAttrs(computed(() => props.item.url));
 const hideHref = computed(() => getToggleActionHref(props.item.hideAction));
@@ -105,6 +108,12 @@ const flagHref = computed(() => getToggleActionHref(props.item.flagAction));
               </template>
             </div>
           </div>
+
+          <StoryLinkPreview
+            v-if="settings.features.storyThumbnails"
+            :url="item.url"
+            :title="item.title"
+          />
         </div>
       </div>
     </div>
